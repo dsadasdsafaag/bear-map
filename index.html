@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>クマ出没マップ（MVP）</title>
+
+  <!-- Leaflet（地図ライブラリ）のCSS/JS ※CDN経由で読み込み -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- CSVを読み込むためのライブラリ（Papa Parse） -->
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+
+  <style>
+    html, body { height: 100%; margin: 0; }
+    #map { height: 100vh; width: 100%; }
+    .header {
+      position: fixed; top: 8px; left: 8px; z-index: 1000;
+      background: rgba(255,255,255,0.92); padding: 8px 12px; border-radius: 8px;
+      font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .footer {
+      position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,0.92); padding: 6px 10px; border-radius: 8px;
+      font-size: 12px; z-index: 1000;
+    }
+    .notice { color: #d35400; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div><strong>クマ出没マップ（試作）</strong></div>
+    <div class="notice">実用前に情報の正確性を必ず確認してください。</div>
+  </div>
+  <div id="map"></div>
+  <div class="footer">地図タイル © OpenStreetMap contributors</div>
+
+  <script>
+    // 1) 地図の初期表示（日本の中心あたりにズーム6）
+    const map = L.map('map', { zoomControl: true }).setView([38.0, 137.0], 6);
+
+    // 2) OpenStreetMap タイル
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    // 3) 現在地ボタン（任意）
+    if ("geolocation" in navigator) {
+      const locateBtn = L.control({position: 'topleft'});
+      locateBtn.onAdd = function() {
+        const div = L.DomUtil.create('div', 'leaflet-bar');
+        const a = L.DomUtil.create('a', '', div);
+        a.href = "#";
+        a.title = "現在地へ移動";
+        a.innerHTML = "📍";
+        a.style.padding = "6px 8px";
+        a.onclick = (e) => {
+          e.preventDefault();
+          navigator.geolocation.getCurrentPosition(pos => {
+            const { latitude, longitude } = pos.coords;
+            map.setView([latitude, longitude], 13);
+            L.circleMarker([latitude, longitude], {
+              radius: 6, color: "#007aff", fillColor: "#007aff", fillOpacity: 0.8
+            }).addTo(map).bindPopup("現在地（概算）");
+          });
+        };
+        return div;
+      };
+      locateBtn.addTo(map);
+    }
+
+    // 4) CSVを読み込んでピンを立てる
+    // CSVのヘッダ: title,date,lat,lng,notes
+    Papa.parse("sightings.csv", {
+      download: true,
+      header: true,
+      skipEmptyLines: true,
+      complete: function(results) {
+        const data = results.data;
+        const markers = [];
+        data.forEach(row => {
+          const lat = parseFloat(row.lat);
+          const lng = parseFloat(row.lng);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            const title = (row.title || "出没情報").trim();
+            const date = (row.date || "").trim();
+            const notes = (row.notes || "").trim();
+
+            const marker = L.marker([lat, lng]).addTo(map);
+            const html = `
+              <div style="min-width: 180px">
+                <strong>${title}</strong><br/>
+                日付: ${date || "（不明）"}<br/>
+                <div style="margin-top:4px; white-space:pre-wrap;">${notes}</div>
+              </div>
+            `;
+            marker.bindPopup(html);
+            markers.push(marker);
+          }
+        });
+
+        // ピンが1つ以上なら、全体が入るように自動調整
+        if (markers.length > 0) {
+          const group = L.featureGroup(markers);
+          map.fitBounds(group.getBounds().pad(0.2));
+        }
+      },
+      error: function(err) {
+        console.error("CSV読込エラー:", err);
+        alert("データ読み込みに失敗しました（sightings.csv を確認してください）。");
+      }
+    });
+  </script>
+</body>
+</html>
